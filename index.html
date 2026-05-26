@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>bjtoolkit — blackjack table</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Single-file blackjack table with live card-counting coach (Hi-Lo, KO, Omega II)." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%230d5132'/%3E%3Ctext x='50%25' y='52%25' text-anchor='middle' dominant-baseline='middle' font-size='48' fill='white'%3E%E2%99%A0%3C/text%3E%3C/svg%3E" />
+  <style>
+/* ---- variables ---- */
+:root {
+  --felt:        #0d5132;
+  --felt-light:  #11623d;
+  --rail:        #2a1808;
+  --rail-light:  #4a2c12;
+  --chip-shadow: 0 2px 0 rgba(0,0,0,.45), 0 6px 16px rgba(0,0,0,.35);
+  --card-bg:     #fbfaf6;
+  --card-back:   #8c1d1d;
+  --text:        #f1efe8;
+  --muted:       #b4ad9b;
+  --good:        #6cd07a;
+  --bad:         #ef6464;
+  --warn:        #e6c84a;
+  --accent:      #4aa3e0;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; height: 100%; }
+body {
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  color: var(--text);
+  background: #0a1d12;
+  display: flex; flex-direction: column;
+  min-height: 100vh;
+}
+/* ---- top bar ---- */
+.topbar {
+  display: flex; align-items: center; gap: 32px;
+  padding: 10px 18px;
+  background: linear-gradient(180deg, #1a0e06 0%, #2a1808 100%);
+  border-bottom: 2px solid var(--rail-light);
+}
+.brand { font-weight: 700; letter-spacing: 1px; font-size: 15px; }
+.rules {
+  display: inline-block; padding: 2px 8px;
+  border: 1px solid #555; border-radius: 4px;
+  font-weight: 400; font-size: 11px; color: var(--muted);
+  margin-left: 8px;
+}
+.bankroll, .lastnet, .round { text-align: right; }
+.bankroll { margin-left: auto; }
+.label { font-size: 10px; text-transform: uppercase; color: var(--muted); letter-spacing: 1px; }
+.value { font-size: 22px; font-weight: 700; }
+#lastnet.up { color: var(--good); }
+#lastnet.down { color: var(--bad); }
+/* ---- layout ---- */
+.layout {
+  display: grid; grid-template-columns: 1fr 340px;
+  flex: 1; min-height: 0;
+}
+/* ---- felt ---- */
+.table {
+  background: radial-gradient(ellipse at top, var(--felt-light) 0%, var(--felt) 60%, #0a3d24 100%);
+  padding: 24px 32px;
+  display: flex; flex-direction: column; gap: 18px;
+  border-right: 6px solid var(--rail);
+  position: relative;
+}
+.dealer-row, .player-row {
+  display: flex; flex-direction: column;
+  align-items: center; gap: 6px;
+}
+.seat-label { font-size: 11px; letter-spacing: 3px; color: rgba(255,255,255,.45); }
+.cards { display: flex; gap: 8px; min-height: 100px; align-items: center; }
+.total { font-size: 13px; color: var(--muted); min-height: 18px; }
+.total.bust { color: var(--bad); font-weight: 700; }
+.total.bj   { color: var(--warn); font-weight: 700; }
+.message {
+  text-align: center; font-size: 14px; color: var(--warn);
+  min-height: 20px; letter-spacing: .5px;
+}
+.player-row {
+  flex-direction: row; flex-wrap: wrap;
+  justify-content: center; gap: 28px; min-height: 140px;
+}
+.hand {
+  display: flex; flex-direction: column; align-items: center;
+  gap: 4px; padding: 10px; border-radius: 10px;
+  border: 2px solid transparent; transition: border-color .15s;
+}
+.hand.active { border-color: var(--warn); box-shadow: 0 0 14px rgba(230,200,74,.35); }
+.hand .meta { display: flex; gap: 10px; font-size: 11px; color: var(--muted); }
+.hand .meta .outcome { font-weight: 700; }
+.hand .meta .outcome.win, .hand .meta .outcome.blackjack { color: var(--good); }
+.hand .meta .outcome.loss, .hand .meta .outcome.bust { color: var(--bad); }
+.hand .meta .outcome.push { color: var(--muted); }
+.hand .meta .outcome.surrender { color: var(--warn); }
+/* ---- cards ---- */
+.card {
+  width: 64px; height: 92px;
+  background: var(--card-bg); color: #111;
+  border-radius: 8px;
+  box-shadow: 0 4px 10px rgba(0,0,0,.4);
+  display: flex; flex-direction: column;
+  justify-content: space-between;
+  padding: 6px 8px; font-weight: 700;
+  position: relative;
+  transition: transform .12s ease-out;
+}
+.card.red { color: #c41a1a; }
+.card.deal-in { animation: deal .25s ease-out; }
+@keyframes deal {
+  from { transform: translateY(-30px) rotate(-6deg); opacity: 0; }
+  to   { transform: translateY(0)     rotate(0);     opacity: 1; }
+}
+.card .rank { font-size: 18px; line-height: 1; }
+.card .suit { font-size: 22px; line-height: 1; align-self: flex-end; }
+.card .center { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; }
+.card.back {
+  background: repeating-linear-gradient(45deg, var(--card-back) 0 8px, #6b1414 8px 16px);
+  color: transparent; border: 3px solid #fff;
+}
+/* ---- controls ---- */
+.controls {
+  margin-top: auto; padding-top: 12px;
+  display: flex; flex-direction: column; gap: 14px; align-items: center;
+}
+.bet-area, .action-area {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+}
+.chips { display: flex; gap: 8px; }
+.chip {
+  width: 46px; height: 46px; border-radius: 50%;
+  border: 3px dashed rgba(255,255,255,.6);
+  font-weight: 700; font-size: 13px; cursor: pointer;
+  color: #fff; box-shadow: var(--chip-shadow);
+  transition: transform .08s, filter .08s;
+}
+.chip:hover { transform: translateY(-2px); filter: brightness(1.1); }
+.chip.c1   { background: #5d6168; }
+.chip.c5   { background: #b2403a; }
+.chip.c10  { background: #2c6cb5; }
+.chip.c25  { background: #2e7d44; }
+.chip.c100 { background: #1a1a1a; }
+.bet-readout { display: flex; align-items: center; gap: 8px; min-width: 140px; }
+.bet-readout .amount { font-size: 24px; font-weight: 700; min-width: 50px; text-align: center; }
+.link {
+  background: none; border: 1px solid transparent;
+  color: var(--muted); cursor: pointer;
+  font-size: 11px; text-decoration: underline; padding: 4px 6px;
+}
+.link:hover { color: var(--text); }
+.link.wide { display: block; width: 100%; padding: 8px; text-align: center; }
+.primary {
+  background: linear-gradient(180deg, #e6c84a 0%, #b89530 100%);
+  color: #1a1a1a; border: none;
+  font-weight: 700; letter-spacing: 2px;
+  padding: 12px 24px; border-radius: 24px;
+  cursor: pointer; font-size: 14px;
+  box-shadow: 0 4px 12px rgba(0,0,0,.4);
+}
+.primary:hover { filter: brightness(1.08); }
+.primary:disabled { background: #4a4636; color: #888; cursor: not-allowed; }
+.action {
+  background: #1c2b22; border: 1px solid #335041;
+  color: var(--text); padding: 8px 16px; border-radius: 6px;
+  font-size: 13px; cursor: pointer; letter-spacing: .5px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.action:hover:not(:disabled) { background: #29453a; }
+.action:disabled { opacity: .35; cursor: not-allowed; }
+.action.recommended { box-shadow: 0 0 0 2px var(--warn); }
+kbd {
+  background: rgba(255,255,255,.1); border-radius: 3px;
+  padding: 1px 5px; font-size: 10px; font-family: inherit; color: var(--muted);
+}
+/* ---- coach ---- */
+.coach {
+  background: #11201a;
+  padding: 16px 20px;
+  display: flex; flex-direction: column; gap: 14px;
+  overflow-y: auto;
+}
+.coach h2 {
+  margin: 0; font-size: 13px; letter-spacing: 3px;
+  color: var(--accent); display: flex; align-items: center; gap: 8px;
+}
+.coach h3 {
+  margin: 0 0 6px; font-size: 11px; letter-spacing: 2px;
+  color: var(--muted); text-transform: uppercase;
+}
+.dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: var(--good); box-shadow: 0 0 8px var(--good);
+  animation: pulse 2.2s infinite;
+}
+@keyframes pulse { 0%,100% { opacity:.5; } 50% { opacity:1; } }
+.block {
+  padding: 10px 12px;
+  background: rgba(255,255,255,.03);
+  border: 1px solid rgba(255,255,255,.06);
+  border-radius: 6px;
+}
+.block .row { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; }
+.block .row strong { font-size: 16px; }
+.bar { height: 6px; background: rgba(255,255,255,.08); border-radius: 3px; overflow: hidden; margin-top: 6px; }
+.bar > div { height: 100%; background: linear-gradient(90deg, var(--accent), var(--good)); width: 100%; transition: width .3s; }
+.shuffled { margin-top: 8px; font-size: 11px; color: var(--warn); letter-spacing: 2px; text-align: center; }
+.systems table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.systems th, .systems td { text-align: right; padding: 4px 2px; }
+.systems th { color: var(--muted); font-weight: 500; }
+.systems th:first-child, .systems td:first-child { text-align: left; }
+.systems td.num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.systems td.num.pos { color: var(--good); }
+.systems td.num.neg { color: var(--bad); }
+.big { font-size: 22px; font-weight: 700; margin-bottom: 2px; }
+.big.play { color: var(--warn); }
+.muted { font-size: 11px; color: var(--muted); }
+.history ul { list-style: none; padding: 0; margin: 0; font-size: 12px; }
+.history li {
+  display: flex; justify-content: space-between;
+  padding: 3px 0; border-bottom: 1px dashed rgba(255,255,255,.05);
+}
+.history li:last-child { border-bottom: none; }
+.history .net.up { color: var(--good); }
+.history .net.down { color: var(--bad); }
+.hint {
+  text-align: center; padding: 8px; font-size: 11px; color: var(--muted);
+  background: #060f0a; border-top: 1px solid rgba(255,255,255,.05);
+}
+@media (max-width: 900px) {
+  .layout { grid-template-columns: 1fr; }
+  .coach { border-top: 4px solid var(--rail); }
+}
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">bjtoolkit <span class="rules" id="rules">—</span></div>
+    <div class="bankroll"><div class="label">Bankroll</div><div class="value" id="bankroll">—</div></div>
+    <div class="lastnet"><div class="label">Last hand</div><div class="value" id="lastnet">—</div></div>
+    <div class="round"><div class="label">Round</div><div class="value" id="round">0</div></div>
+  </header>
+
+  <main class="layout">
+    <section class="table">
+      <div class="dealer-row">
+        <div class="seat-label">DEALER</div>
+        <div class="cards" id="dealer-cards"></div>
+        <div class="total" id="dealer-total"></div>
+      </div>
+
+      <div class="message" id="message">Place your bet.</div>
+
+      <div class="player-row" id="player-row"></div>
+
+      <div class="controls">
+        <div class="bet-area" id="bet-area">
+          <div class="label">Bet</div>
+          <div class="chips">
+            <button class="chip c1"   data-amt="1">1</button>
+            <button class="chip c5"   data-amt="5">5</button>
+            <button class="chip c10"  data-amt="10">10</button>
+            <button class="chip c25"  data-amt="25">25</button>
+            <button class="chip c100" data-amt="100">100</button>
+          </div>
+          <div class="bet-readout">
+            <span class="amount" id="bet-amount">10</span>
+            <button class="link" id="bet-clear">clear</button>
+            <button class="link" id="bet-suggest">use suggested</button>
+          </div>
+          <button class="primary" id="btn-deal">DEAL</button>
+        </div>
+
+        <div class="action-area" id="action-area">
+          <button class="action" data-act="hit"      id="btn-hit">Hit <kbd>H</kbd></button>
+          <button class="action" data-act="stand"    id="btn-stand">Stand <kbd>S</kbd></button>
+          <button class="action" data-act="double"   id="btn-double">Double <kbd>D</kbd></button>
+          <button class="action" data-act="split"    id="btn-split">Split <kbd>P</kbd></button>
+          <button class="action" data-act="surrender" id="btn-surrender">Surrender <kbd>U</kbd></button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="coach">
+      <h2>COACH <span class="dot"></span></h2>
+      <div class="block shoe">
+        <div class="row"><span>Decks remaining</span><strong id="decks">—</strong></div>
+        <div class="bar"><div id="decks-bar"></div></div>
+        <div class="shuffled" id="shuffled-flag" hidden>SHUFFLE — new shoe</div>
+      </div>
+      <div class="block systems">
+        <h3>Card counts</h3>
+        <table>
+          <thead><tr><th>System</th><th>RC</th><th>TC</th></tr></thead>
+          <tbody id="systems-body"></tbody>
+        </table>
+      </div>
+      <div class="block sug">
+        <h3>Next bet (Hi-Lo)</h3>
+        <div class="big" id="suggest-bet">1 unit</div>
+        <div class="muted">based on the running shoe state</div>
+      </div>
+      <div class="block sug">
+        <h3>This hand</h3>
+        <div class="big play" id="suggest-play">—</div>
+        <div class="muted" id="suggest-play-note">place a bet to start</div>
+      </div>
+      <div class="block history">
+        <h3>Recent rounds</h3>
+        <ul id="history"></ul>
+      </div>
+      <div class="block reset">
+        <button class="link wide" id="btn-reset">Reset shoe & bankroll</button>
+      </div>
+    </aside>
+  </main>
+
+  <footer class="hint">
+    Keys: <kbd>space</kbd> deal · <kbd>H</kbd> hit · <kbd>S</kbd> stand ·
+    <kbd>D</kbd> double · <kbd>P</kbd> split · <kbd>U</kbd> surrender
+  </footer>
+
+  <script src="game.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
